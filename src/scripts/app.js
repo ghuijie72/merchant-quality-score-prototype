@@ -5,6 +5,9 @@ const BY = {};
 const ST = {page: 'home', tab: 'all', dim: '全部', item: null, sel: {}, enrolled: {}, flipped: {}, done: {}, more: {}, phase: 0, view: 'm', q: '', bdf: 'all', role: 'm'};
 const BDST = {};                                       // BD 工单状态：key -> {item: {st, ck:{}, log:[]}}
 const MEM = {};                                        // 每家店商家端的演示状态（切店不丢）
+const DEMO_ITEM_COPY = window.__DEMO_ITEM_COPY__ || {};
+const DEMO_STORY = {key: window.__DEFAULT__, item: '菜单排序优质率'};
+let demoTourActive = false;
 function loadShop(k) {
   if (!SHOPS[k]) return;
   if (S) MEM[S.key] = {sel: ST.sel, enrolled: ST.enrolled, flipped: ST.flipped, done: ST.done, more: ST.more};
@@ -37,11 +40,17 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp
 const sign = v => (v > 0 ? '+' : '') + v;
 const money = v => CUR + (Math.round(v * 100) / 100);
 const OWN = {APP: ['t-app', 'App 里自己改'], SELF: ['t-self', '店内操作'], BD: ['t-bd', 'BD 帮你改']};
+function isDemoPlaceholder(value) { return typeof value === 'string' && /^(演示|示例)/.test(value); }
+function itemCopy(it, field, fallback = '') {
+  const value = it[field];
+  if (value && !isDemoPlaceholder(value)) return value;
+  return (DEMO_ITEM_COPY[it.name] || {})[field] || fallback || value || '';
+}
 
 /* 每个失分子项的分段达成：P1 今天可完成 / P2 保持7天 / P3 30天滚动生效 / BD 需BD */
 const PHASE = {
-  '钩子品':        {p1: 5, p2: 0, p3: 5, bd: 0, eta: '报名后明天先 +5 分，30 天内这道菜卖满 3 单再 +5 分'},
-  '硬菜秒杀':      {p1: 5, p2: 0, p3: 5, bd: 0, eta: '报名后明天先 +5 分，30 天内这道菜卖满 3 单再 +5 分'},
+  '钩子品':        {p1: 5, p2: 0, p3: 5, bd: 0, eta: '报名后先按配置状态核对；后续销量达标后，再按更新快照核验分数变化'},
+  '硬菜秒杀':      {p1: 5, p2: 0, p3: 5, bd: 0, eta: '报名后先按配置状态核对；后续销量达标后，再按更新快照核验分数变化'},
   '出餐点击率':    {p1: 5, p2: 0, p3: 0, bd: 0, eta: '从今天起每单出餐后点「出餐完成」，明天就生效'},
   '高峰营业时长':  {p1: 0, p2: 5, p3: 0, bd: 0, eta: '饭点连续 7 天保持在线，第 7 天生效'},
   '商责不接单':    {p1: 0, p2: 0, p3: 5, bd: 0, eta: '打开自动接单；按近 30 天算，旧的不接单记录会随时间逐步清掉'},
@@ -54,19 +63,40 @@ const PHASE = {
 const TGT = {'爆品率': '销量前 10 的菜占全店销量的比例，达到同档门店要求', '门店新客': '新客占比达到同单量档门店要求', '定额招商': '报名当期定额招商活动', '商责出餐超时': '出餐超时率低于达标线', '套餐': '至少有 1 个在售套餐且有销量'};
 const MLB = {'爆品率': '销量前10占比 ', '门店新客': '新客占比 ', '菜品动销率': '前排菜动销率 ', '出餐点击率': '出餐点击率 ', '商责出餐超时': '出餐超时率 ', '高峰营业时长': '高峰在线 ', '定额招商': '当前 ',
   '商责缺货': '近30天缺货退单 ', '商责错漏洒': '近30天错漏洒 ', '食品安全': '近30天食安问题 ', '商责不接单': '近30天不接单 '};
-function tgt(it) { const t = it.target || ''; if (TGT[it.name] && (!t || /分层|按单量|^\d+$|^达标$/.test(t))) return TGT[it.name]; return t || '见评分规则'; }
+function tgt(it) {
+  const t = it.target || '';
+  if (TGT[it.name] && (!t || isDemoPlaceholder(t) || /分层|按单量|^\d+$|^达标$/.test(t))) return TGT[it.name];
+  return itemCopy(it, 'target', '以评分规则为准');
+}
 function met(it) {
   const m = it.metric || ''; if (!m) return '—';
   if (m === '得分 0') return '还没报名';
+  if (isDemoPlaceholder(m)) return `${itemCopy(it, 'metric', '当前子项得分')}（${it.got}/${it.max} 分）`;
   if (/^\d+(\.\d+)?%$/.test(m) || /^\d+ 单$/.test(m)) return (MLB[it.name] || '') + m;
   return m;
 }
 function PREV() { return S.hist.length > 1 ? S.hist[S.hist.length - 2] : S.hist[S.hist.length - 1]; }
 function ph(it) {
-  if (PHASE[it.name]) return PHASE[it.name];
+  if (PHASE[it.name]) {
+    const phase = PHASE[it.name];
+    let remaining = Math.max(0, it.gap);
+    const p1 = Math.min(remaining, phase.p1); remaining -= p1;
+    const p2 = Math.min(remaining, phase.p2); remaining -= p2;
+    const p3 = Math.min(remaining, phase.p3); remaining -= p3;
+    const bd = Math.min(remaining, phase.bd);
+    const eta = phase.p1 && phase.p3
+      ? '报名后先按配置状态核对；后续销量达标后，再按更新快照核验分数变化'
+      : phase.bd
+        ? `BD 完成后台调整后，按更新快照核验（本项最多 +${it.gap} 分）`
+        : phase.eta;
+    return {...phase, p1, p2, p3, bd, eta};
+  }
   // 未单列的子项：特价菜类=配置得5分/卖满再得其余；APP 与 SELF 类次日生效；BD 类全部走 BD
   if (it.owner === 'BD') return {p1: 0, p2: 0, p3: 0, bd: it.gap, eta: 'BD 在后台处理，处理完 7 天内复核生效'};
-  if (it.max === 10) return {p1: 5, p2: 0, p3: it.gap - 5, bd: 0, eta: '报名后明天先 +5 分，30 天内达标再 +' + (it.gap - 5) + ' 分'};
+  if (it.max === 10) {
+    const p1 = Math.min(5, it.gap), p3 = Math.max(0, it.gap - p1);
+    return {p1, p2: 0, p3, bd: 0, eta: `报名后先按配置状态核对；后续达标后，再按更新快照核验${p3 > 0 ? `剩余 ${p3} 分` : ''}`};
+  }
   if (it.owner === 'SELF') return {p1: it.gap, p2: 0, p3: 0, bd: 0, eta: '在店里改好后明天生效'};
   return {p1: it.gap, p2: 0, p3: 0, bd: 0, eta: '在 App 里开通后明天生效'};
 }
@@ -354,7 +384,7 @@ function itemRow(it) {
   return `<div class="it" onclick="openItem('${it.name}')">
     <div class="ico" style="${it.gap === 0 ? 'background:#F0FDF4' : ''}">${ICON[it.name] || '•'}</div>
     <div class="m"><div class="n">${it.name}${it.gap ? `<span class="tag ${oc}">${on}</span>` : ''}</div>
-      ${it.gap ? `<div class="d">你现在：<b style="color:var(--ink)">${esc(it.metric || '—')}</b> · 要求：${esc(it.target)}</div>` : '<div class="d">这一项已经拿满，保持就好</div>'}
+      ${it.gap ? `<div class="d">你现在：<b style="color:var(--ink)">${esc(met(it))}</b> · 要求：${esc(tgt(it))}</div>` : '<div class="d">这一项已经拿满，保持就好</div>'}
       ${it.gap && o ? `<div class="d" style="color:#92400e">💰 补上这项，每月约多赚 ${M0(o.rev - (o.cost || 0))}</div>` : ''}
       ${it.gap ? `<div class="d" style="color:var(--red)">${when}${gain > p.p1 ? `（共 +${gain} 分）` : ''}</div>` : ''}
     </div>
@@ -366,6 +396,11 @@ function itemRow(it) {
 function pItem() {
   const it = BY[ST.item]; if (!it) return pDiag();
   const [oc, on] = OWN[it.owner], p = ph(it), st = statusOf(it);
+  const ticket = BDST[S.key] && BDST[S.key][it.name];
+  const ticketLabel = ticket && ticket.st > 0 ? STG[ticket.st] : '';
+  const scoreBefore = totalAt(0).tot;
+  const completionGain = ST.done[it.name] ? 0 : Math.max(0, it.gap - gainNow(it));
+  const scoreAfter = Math.min(100, scoreBefore + completionGain);
   const can = it.owner !== 'BD';
   const ops = it.ops;
   const enrollOps = ops.filter(o => o.code === 'enroll' || o.code === 'sign' || o.code === 'moveup' || o.code === 'prem_up');
@@ -400,7 +435,7 @@ function pItem() {
         <tr><th>平台要求</th><td><b>${esc(tgt(it))}</b></td></tr>
         <tr><th>同城同品类</th><td>${it.peer_got}% 的店拿到了这项分，${it.peer_full}% 拿满</td></tr>
       </tbody></table>
-      ${it.cause ? `<div class="warn" style="margin-top:8px">原因：${esc(it.cause)}</div>` : ''}
+      ${it.cause || isDemoPlaceholder(it.cause) ? `<div class="warn" style="margin-top:8px">原因：${esc(itemCopy(it, 'cause'))}</div>` : ''}
       ${it.name === '出餐点击率' && S.click_need ? `<div class="hint" style="margin-top:8px">你近 30 天共 <b>${S.click_total}</b> 单，其中 <b>${S.click_cnt}</b> 单点了「出餐完成」——<b>再多点 ${S.click_need} 单</b>就能到 80%。</div>` : ''}
       ${it.name === '高峰营业时长' ? `<div class="hint" style="margin-top:8px">近 7 天的饭点（午 11–14 点、晚 17–20 点），你只有 <b>${P1(B.peak)}</b> 的时间在营业；同城同品类的店一般是 <b>${P1(B.peak_med)}</b>。<br>提醒：整天休息<b>不扣分</b>，营业半天反而会扣分。</div>` : ''}
     </div>
@@ -426,23 +461,25 @@ function pItem() {
         ${it.owner === 'APP' ? `<button class="btn" style="font-size:12px" onclick="go('exec')">现在去报名</button>` : `<button class="btn" style="font-size:12px" onclick="toggleSwitch('${it.name}')">${ST.flipped[it.name] ? '已开启' : '立即开启'}</button>`}</div>` :
         `<div class="row" style="padding:8px 0"><span class="tag t-bd">需BD协助</span>
           <div style="flex:1;margin-left:8px;font-size:12px">这项要在平台后台调整，已经自动派给你的 BD，你不用操作。</div>
-          <button class="btn" style="font-size:12px" onclick="msgBD('${it.name}')">催一下 BD</button></div>
+          ${ticketLabel ? `<span class="tag t-wait">工单：${ticketLabel}</span>` : `<button class="btn" style="font-size:12px" onclick="msgBD('${it.name}')">发起 BD 协助</button>`}</div>
         <div style="background:#fafafa;border-radius:10px;padding:10px;margin-top:4px;font-size:12px">
           <div class="row"><b>${esc(S.bd)}</b><span class="tag t-bd" style="margin-left:6px">你的 BD</span><span style="margin-left:auto">${bdTag(it.name)}</span></div>
-          <div class="muted" style="margin-top:4px">BD 会按上面的菜品清单处理，改完后系统自动核对，你会在「提分计划」里看到进度。如果想更快，也可以自己在「商品管理 → 排序」里调。</div>
+          <div class="muted" style="margin-top:4px">${ticketLabel ? `演示工单状态：${ticketLabel}。BD 完成后会提交快照核对，验收结果会同步到商家端。` : '点击下方按钮会创建一条本地演示工单；BD 完成后提交快照核对，验收结果会同步到商家端。'}</div>
         </div>`}
     </div>
 
     <div class="card">
-      <div class="h">④ 多久能涨分</div>
-      <div style="font-size:12.5px;line-height:1.7">${esc(p.eta)}。<br><span class="muted">这一项按${win}的数据算，所以分数会分几次到账。</span></div>
+      <div class="h">④ 预计影响与生效时间</div>
+      <div class="demo-impact"><b>演示总分</b><span>${scoreBefore}</span><span>→</span><b>${scoreAfter}</b><span class="plus">本项完成后 +${completionGain} 分</span>
+        <small>模拟估算，不代表真实评分承诺；实际以规则、快照和评分周期为准。</small></div>
+      <div style="font-size:12.5px;line-height:1.7">${esc(p.eta)}。<br><span class="muted">${p.bd ? '本项以 BD 处理后的演示快照验收；实际得分以更新规则快照为准。' : `这一项按${win}的数据算，分数可能分阶段到账。`}</span></div>
       <div class="tl" style="margin-top:10px">
         <div class="${activated(it) ? 'ok' : 'now'}"><b>现在</b> — ${activated(it) ? '已提交，等待生效' : '还没开始'}</div>
-        <div class="${ST.done[it.name] ? 'ok' : ''}"><b>明天</b> — ${p.p1 ? `预计 +${p.p1} 分` : '系统检查设置是否生效'}</div>
-        ${p.p2 ? `<div><b>7 天后</b> — 再 +${p.p2} 分</div>` : ''}
-        <div><b>30 天内</b> — 累计 +${tot} 分${p.bd && !p.p1 ? '（BD 处理完后）' : ''}</div>
+        ${p.bd ? `<div class="${ST.done[it.name] ? 'ok' : ''}"><b>BD 处理后</b> — 更新演示快照，最多核验 +${p.bd} 分</div>` : `<div class="${ST.done[it.name] ? 'ok' : ''}"><b>明天</b> — ${p.p1 ? `预计 +${p.p1} 分` : '系统检查设置是否生效'}</div>`}
+        ${!p.bd && p.p2 ? `<div><b>7 天后</b> — 再 +${p.p2} 分</div>` : ''}
+        <div><b>${p.bd ? '验收后' : '30 天内'}</b> — 累计 +${tot} 分</div>
       </div>
-      <button class="btn ghost blk" style="margin-top:10px;font-size:13px" onclick="ST.done['${it.name}']=true;toast('演示：30 天后达标');render()">演示：模拟 30 天后达标</button>
+      ${it.owner === 'BD' ? '' : `<button class="btn ghost blk" style="margin-top:10px;font-size:13px" onclick="simulateCompletion('${it.name}')">仅演示：模拟该项达标</button>`}
     </div>
   </div>`;
 }
@@ -455,10 +492,10 @@ function opCard(it, o, can) {
       ${live && can ? `<div class="chk ${on ? 'on' : ''}" onclick="event.stopPropagation();ST.sel['${k}']=!ST.sel['${k}'];render()">${on ? '✓' : ''}</div>` : `<div style="width:20px;text-align:center;color:#ccc">•</div>`}
       <div style="flex:1;min-width:0">
         <div class="t">${esc(o.dish || it.name)}</div>
-        <div class="x">${esc(o.todo)}</div>
+        <div class="x">${esc(isDemoPlaceholder(o.todo) ? itemCopy(it, 'action') : o.todo)}</div>
         ${o.price ? `<div class="price" style="margin-top:4px">${o.code === 'enroll' ? `<s>${money(o.price)}</s> → <b>${money(o.price * (parseFloat(o.a) / 10 || 0.4))}</b> · ` : `<span class="muted">${money(o.price)} · </span>`}<span class="muted">近30天卖了 ${o.sale ?? 0} 单 · 现在排菜单第 ${o.pos} 位</span></div>` : ''}
         ${o.note ? `<div class="x" style="color:#92400e">${esc(o.note)}</div>` : ''}
-        <div class="ck">✓ 检查标准：${esc(o.check)}</div>
+        <div class="ck">✓ 检查标准：${esc(isDemoPlaceholder(o.check) ? itemCopy(it, 'check') : o.check)}</div>
       </div>
     </div></div>`;
 }
@@ -468,8 +505,28 @@ function toggleSwitch(name) {
   render();
 }
 function msgBD(name) {
-  ST.sent = ST.sent || {}; ST.sent[name] = true;
-  toast(`已提醒 ${S.bd}，并附上了具体要改的菜品清单`);
+  const items = name === '全部' ? bdLost().map(it => it.name) : [name];
+  const created = [];
+  items.forEach(item => {
+    ST.sent = ST.sent || {};
+    ST.sent[item] = true;
+    if (!bdDo(S.key, item).st) {
+      bdSet(S.key, item, 1, '商家发起演示协助');
+      created.push(item);
+    }
+  });
+  toast(created.length ? `已创建 ${created.length} 条本地演示工单，切换到 BD 视角可查看` : '该事项已有演示工单，可切换到 BD 视角查看进度');
+  notifyDemoState();
+  render();
+}
+function simulateCompletion(name) {
+  const it = BY[name];
+  if (!it) return;
+  const before = totalAt(0).tot;
+  ST.done[name] = true;
+  const after = totalAt(0).tot;
+  toast(`仅演示：${name} 已模拟达标，总分 ${before} → ${after}`);
+  notifyDemoState();
   render();
 }
 
@@ -556,7 +613,7 @@ function doAllSelf() {
 function bdTag(n) {
   const t = (BDST[S.key] || {})[n];
   if (!t || !t.st) return '<span class="tag t-bd">BD 还没接单</span>';
-  const map = {1: 'BD 已接单', 2: 'BD 处理中', 3: 'BD 已提交，待系统核对', 4: 'BD 已处理完', 5: 'BD 已驳回，重做中'};
+  const map = {1: 'BD 已派单', 2: 'BD 处理中', 3: 'BD 已提交，待系统核对', 4: 'BD 已验收通过', 5: 'BD 已驳回，待重做'};
   return `<span class="tag ${t.st === 4 ? 't-done' : t.st === 5 ? 't-red' : 't-wait'}">${map[t.st] || STG[t.st]}</span>`;
 }
 
@@ -694,6 +751,10 @@ function bdSet(key, item, st, note) {
 /* 按快照核对该子项上期建议是否都落地 */
 function bdVerify(sh, item) {
   const acc = (sh.acc && sh.acc.undone) ? sh.acc : {n: 0, done: 0, undone: []};
+  const ticket = BDST[sh.key] && BDST[sh.key][item];
+  if (ticket && ticket.log.some(entry => entry.note === '演示整改快照已更新')) {
+    return {ok: true, left: [], done: acc.done, simulated: true};
+  }
   const own = acc.undone.filter(u => u.item === item);
   return {ok: own.length === 0, left: own, done: acc.done};
 }
@@ -791,7 +852,7 @@ function bdTodo() {                               // 动态生成 BD 待办
   const big = [...BP.shops].sort((a, b) => b.rev - a.rev)[0];
   const o = [];
   if (near.length) o.push({t: `${near.length} 家只差一点就能升银冠`, d: `最接近的是「${near[0].name.slice(0, 12)}」，现在 ${near[0].score} 分，补 ${60 - near[0].score} 分就达标；其中 ${near[0].bd_gap} 分要你来拿。`, go: `BST.k='near';go('bdshop')`});
-  if (big) o.push({t: `流水最大的一家：${big.name.slice(0, 12)}`, d: `整改后每月可增 ${big.cur}${big.rev.toLocaleString()}，现在 ${big.order} 单/月。建议优先排一次上门。`, go: `openBd('${big.key}')`});
+  if (big) o.push({t: `流水最大的一家：${big.name.slice(0, 12)}`, d: `整改后每月可增 ${big.cur}${big.rev.toLocaleString()}，近30天 ${big.order} 单。建议优先排一次上门。`, go: `openBd('${big.key}')`});
   if (stuck.length) o.push({t: `${stuck.length} 家的建议一直没落地`, d: `这些店上期的建议一条都没做。全池 ${BP.total.acc_n} 条也才完成 ${BP.total.acc_done} 条，建议先电话催一轮。`, go: `BST.k='stuck';go('bdshop')`});
   return o.slice(0, 3);
 }
@@ -803,7 +864,7 @@ function bdRow(s) {
   return `<div class="it" onclick="openBd('${s.key}')">
     <div class="ico" style="background:${s.score >= 60 ? '#F0FDF4' : s.score < 45 ? '#FEF2F2' : '#FFF6CC'}">${s.score}</div>
     <div class="m"><div class="n" style="font-size:13px">${esc(s.name.slice(0, 16))}</div>
-      <div class="d">${esc(s.city)} · ${esc(s.cat)} · 每月 ${s.order} 单 · ${s.crown}</div>${bdFinLine(s.key, s.cur)}
+      <div class="d">${esc(s.city)} · ${esc(s.cat)} · 近30天 ${s.order} 单 · ${s.crown}</div>${bdFinLine(s.key, s.cur)}
       <div class="d" style="color:${s.rev > 0 ? '#92400e' : 'var(--mute)'}">${s.rev > 0 ? `💰 整改后每月多赚 ${s.cur}${s.rev.toLocaleString()}` : '暂无测算得的增项'} · 差 ${s.n_issue} 项达标</div>
       ${near ? `<div class="d" style="color:#4f46e5">再补 ${60 - s.score} 分即可升银冠</div>` : ''}</div>
     <div class="sc">${d ? `<b style="color:${d > 0 ? 'var(--red)' : 'var(--grn)'}">${d > 0 ? '+' : ''}${d} 分</b>
@@ -892,6 +953,8 @@ function pBdDetail() {
   const bdItems = s.items.filter(i => i.owner === 'BD'), selfItems = s.items.filter(i => i.owner !== 'BD');
   const t = BDST[s.key] || {};
   const doneN = Object.values(t).filter(x => x.st === 4).length;
+  const confirmedGain = bdItems.reduce((sum, i) => sum + (t[i.name] && t[i.name].st === 4 ? i.gap : 0), 0);
+  const liveScore = Math.min(100, s.score + confirmedGain);
   const all = s.items.length;
   const inflight = Object.values(t).filter(x => x.st > 0 && x.st < 4).length;
   const full = Math.min(100, s.score + s.app_gap + s.ops_gap + s.bd_gap);
@@ -900,17 +963,17 @@ function pBdDetail() {
   <div class="nav"><span class="bk" onclick="go('bdshop')">‹</span>${esc(s.name.slice(0, 12))}<span class="rt" onclick="toMerchant('${s.key}')">看商家端 ›</span></div>
   <div class="pad" style="padding-bottom:80px">
     <div class="card">
-      <div class="row"><b style="font-size:22px">${s.score} 分</b><span class="tag ${s.score >= 60 ? 't-done' : s.score < 45 ? 't-red' : 't-wait'}">${s.crown}</span>
+      <div class="row"><b style="font-size:22px">${liveScore} 分</b><span class="tag ${crownOf(liveScore, s.mkt) === s.crown ? 't-wait' : 't-done'}">${crownOf(liveScore, s.mkt)}</span>
         <span class="muted">${esc(s.city)} · ${esc(s.cat)} · ${s.grade}</span></div>
       <div class="row" style="margin-top:6px;font-size:12px;gap:12px;flex-wrap:wrap">
-        <span>每月 <b>${s.order}</b> 单</span><span>笔单价 <b>${s.cur}${Math.round(s.price)}</b></span>
+        <span>近30天 <b>${s.order}</b> 单</span><span>笔单价 <b>${s.cur}${Math.round(s.price)}</b></span>
         <span>${esc(s.city)} 第 <b>${s.rank}</b>/${s.peer_n}</span><span>超过 <b>${s.beat}%</b> 同行</span>
       </div>
       ${bdShopFin(s)}
       <div class="row" style="margin-top:8px;font-size:12px;gap:6px;flex-wrap:wrap">
         <span class="tag t-app">商家自助 +${s.app_gap}</span><span class="tag t-self">店内动作 +${s.ops_gap}</span><span class="tag t-bd">你要做的 +${s.bd_gap}</span>
       </div>
-      <div class="hint" style="margin-top:8px">${s.to_silver > 0 ? `再补 <b>${s.to_silver} 分</b> 就能到银冠线；` : '已经过银冠线；'}全店失分项都补完可到 <b>${full} 分</b>，每月多赚 <b>${s.cur}${s.rev.toLocaleString()}</b>。</div>
+      <div class="hint" style="margin-top:8px">${liveScore < 60 ? `再补 <b>${60 - liveScore} 分</b> 就能到银冠线；` : '已达到银冠分数线；'}本次 BD 验收模拟已确认 <b>+${confirmedGain} 分</b>。全店失分项都补完可到 <b>${full} 分</b>，每月多赚 <b>${s.cur}${s.rev.toLocaleString()}</b>。</div>
       <div class="road">
         ${s.hist.map((h, i) => `<div class="${i === s.hist.length - 1 ? 'cur' : ''}"><span class="muted">${h.dt.slice(5)}</span><b>${h.score}</b></div>`).join('')}
         <div><span class="muted">全补完</span><b>${full}</b><span class="muted">${full >= 60 ? '可进银冠' : '仍不够'}</span></div>
@@ -960,14 +1023,15 @@ function pBdDetail() {
 function bdItemCard(s, i) {
   const t = bdDo(s.key, i.name), ver = bdVerify(s, i.name);
   const st = t.st;
+  const dishes = Array.isArray(i.dish) ? i.dish : [];
   return `<div class="op" style="border-color:${st === 4 ? '#BBF7D0' : st ? '#FDE68A' : '#f0f0f0'}">
     <div class="row"><b class="t" style="flex:1">${ICON[i.name] || ''} ${i.name}</b>
       <span class="tag ${st === 4 ? 't-done' : st ? 't-wait' : 't-no'}">${STG[st]}</span>
       <span class="plus">+${i.gap} 分</span></div>
     <div class="x">现在：<b>${esc(met(i))}</b> → 要求：${esc(tgt(i))}<br>同城同品类 ${i.peer_got}% 的店拿到这项分。</div>
-    ${i.dish.length ? `<div class="x">要动的菜：<b>${esc(i.dish.slice(0, 3).join(' / '))}</b></div>` : ''}
-    <div class="ck" style="color:#92400e">建议做法：${esc(i.action.slice(0, 70))}${i.action.length > 70 ? '…' : ''}</div>
-    ${st === 3 ? `<div class="warn" style="margin-top:6px">系统核对结果：${ver.left.length ? `还有 ${ver.left.length} 条上期建议没落地（${ver.left.slice(0, 2).map(u => esc(u.cn)).join('、')}），确认通过吗？` : '菜品快照显示已经改了，可以点通过。'}</div>
+    ${dishes.length ? `<div class="x">要动的菜：<b>${esc(dishes.slice(0, 3).join(' / '))}</b></div>` : ''}
+    <div class="ck" style="color:#92400e">建议做法：${esc(itemCopy(i, 'action'))}</div>
+    ${st === 3 ? `<div class="warn" style="margin-top:6px">系统核对结果：${ver.left.length ? `还有 ${ver.left.length} 条上期建议没落地（${ver.left.slice(0, 2).map(u => esc(u.cn)).join('、')}），确认通过吗？` : ver.simulated ? '本地演示快照已更新，核对通过。' : '菜品快照显示已经改了，可以点通过。'}</div>
       <div class="row" style="margin-top:6px">
         <button class="btn" style="padding:5px 12px;font-size:12px" onclick="bdAct('${s.key}','${i.name}',4)">验收通过</button>
         <button class="btn ghost" style="padding:5px 12px;font-size:12px" onclick="bdAct('${s.key}','${i.name}',5)">驳回重做</button></div>` :
@@ -986,28 +1050,32 @@ function bdAct(k, item, st) {
   const s = BP.shops.find(x => x.key === k);
   if (st === 3) {                                 // 提交验收：先用快照核对
     const v = bdVerify(s, item);
-    bdSet(k, item, 3, v.left.length ? `快照核对：${v.left.length} 条未落地` : '快照核对通过');
-    toast(v.left.length ? `已提交。但快照显示还有 ${v.left.length} 条没改，建议先驳回` : '已提交，快照核对通过');
+    bdSet(k, item, 3, v.left.length ? `快照核对：${v.left.length} 条未落地` : v.simulated ? '本地演示快照核对通过' : '快照核对通过');
+    toast(v.left.length ? `已提交验收，但快照仍有 ${v.left.length} 条未完成` : v.simulated ? '演示整改快照已核对通过，可验收' : '已提交，快照核对通过');
   } else if (st === 4) {
+    const itemData = s.items.find(i => i.name === item);
     bdSet(k, item, 4, '验收通过');
     if (S && S.key === k) ST.done[item] = true;
-    toast(`${item} 已通过验收，商家端同步为「已达标」，分数随之上涨`);
+    toast(`演示验收通过：${item} +${itemData ? itemData.gap : 0} 分，商家端状态已同步`);
   } else if (st === 5) {
-    bdSet(k, item, 5, '驳回'); toast('已驳回，商家端会收到重做提醒');
+    bdSet(k, item, 5, '演示驳回重做'); toast('演示工单已驳回，商家端会显示待重做');
   } else {
-    bdSet(k, item, bdDo(k, item).st ? 2 : 1, '派单'); toast(bdDo(k, item).st === 1 ? '已派单，商家端会看到「BD 已接单」' : '已标记为处理中');
+    const next = bdDo(k, item).st ? 2 : 1;
+    bdSet(k, item, next, next === 2 ? '演示整改快照已更新' : 'BD 已接单');
+    toast(next === 2 ? '演示整改已完成并更新本地快照，可提交验收' : '演示工单已派单，状态已同步');
   }
+  notifyDemoState();
   render();
 }
 function bdUrge(k) {
   const s = BP.shops.find(x => x.key === k);
   const u = (s.acc.undone || []).slice(0, 3);
   showSheet(`<b style="font-size:16px">催办话术 · ${esc(s.name.slice(0, 14))}</b>
-    <div class="hint" style="margin-top:10px;line-height:1.9">老板好，我是 HungryPanda 的 ${esc(BP.bd)}。<br>
+    <div id="bdUrgeText" class="hint" style="margin-top:10px;line-height:1.9">老板好，我是 ${esc(BP.bd)}。<br>
     看了你店近 30 天的数据，一共 ${s.order} 单。${s.rev > 0 ? `我们算下来，把上面这些补一补，每月还能多做约 <b>${s.cur}${s.rev.toLocaleString()}</b>。` : ''}<br>
     上次说的这几件还没动：<br>${u.map(x => `· ${esc(x.cn)}${x.dish ? '「' + esc(short(x.dish)) + '」' : ''}（${esc(x.msg)}）`).join('<br>')}<br>
-    这些在商家 App 里都能直接点，5 分钟就能弄完。你要是没时间，我远程陪你一起弄也行。</div>
-    <button class="btn blk" style="margin-top:12px" onclick="hideSheet();toast('话术已复制')">复制话术</button>
+    这些可以按上面的演示清单逐项处理，完成后再提交验收。</div>
+    <button class="btn blk" style="margin-top:12px" onclick="copyTextFromElement('bdUrgeText','催办话术已复制')">复制话术</button>
     <button class="btn ghost blk" style="margin-top:8px" onclick="hideSheet()">关闭</button>`);
 }
 function toMerchant(k) {
@@ -1343,6 +1411,123 @@ function syncRole() {
   const on = ST.role === 'b' ? 'b' : ST.view;
   document.querySelectorAll('#viewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === on));
 }
+function getDemoState() {
+  const shop = SHOPS[DEMO_STORY.key], item = shop.items.find(x => x.name === DEMO_STORY.item);
+  const ticket = BDST[DEMO_STORY.key] && BDST[DEMO_STORY.key][DEMO_STORY.item];
+  const status = ticket ? ticket.st : 0;
+  return {
+    key: DEMO_STORY.key,
+    shopName: shop.shop.name,
+    item: DEMO_STORY.item,
+    bd: shop.shop.bd,
+    status,
+    statusLabel: status ? STG[status] : '未发起',
+    scoreBefore: shop.shop.score,
+    scoreAfter: status === 4 ? Math.min(100, shop.shop.score + item.gap) : shop.shop.score,
+    gain: item.gap
+  };
+}
+window.__DEMO_STATE__ = getDemoState;
+function notifyDemoState() {
+  window.dispatchEvent(new CustomEvent('demo-state-change'));
+  renderDemoGuide();
+}
+function renderDemoGuide() {
+  const panel = document.getElementById('demoGuide');
+  if (!demoTourActive || !panel) {
+    if (panel) panel.hidden = true;
+    return;
+  }
+  const state = getDemoState();
+  const shop = SHOPS[state.key].shop;
+  const steps = [
+    {name: '商家发现问题', copy: `${shop.name} 当前 ${state.scoreBefore} 分；「${state.item}」还有 ${state.gain} 分可提升。创建本地演示协助单，开始跨角色闭环。`},
+    {name: 'BD 处理整改', copy: `工单已${state.status === 1 ? '派单' : '进入处理'}。在 BD 工单中模拟调整菜单排序，生成一份本地演示快照。`},
+    {name: '系统核对验收', copy: '演示快照通过后由 BD 验收；验收状态和模拟分数会同步回商家视角。'},
+    {name: '平台查看结果', copy: `本次演示结果：${state.statusLabel}，样板店 ${state.scoreBefore} → ${state.scoreAfter} 分（模拟）。平台大盘仍显示预置合成快照，不会把单店模拟结果混入汇总。`}
+  ];
+  const step = state.status === 0 ? 0 : state.status < 3 ? 1 : state.status === 3 ? 2 : 3;
+  const action = state.status === 0
+    ? `<button class="btn" onclick="msgBD('${state.item}')">模拟商家发起 BD 协助</button>`
+    : state.status < 4
+      ? `<button class="btn" onclick="goToDemoBD()">前往 BD 工单</button>`
+      : `<button class="btn" onclick="goToDemoMerchant()">看商家端状态</button><button class="btn ghost" onclick="goToDemoPlatform()">打开平台大盘</button>`;
+  panel.hidden = false;
+  panel.innerHTML = `<div class="demo-guide-head"><span class="demo-guide-step">${step + 1} / 4</span>${steps[step].name}<button class="btn ghost" style="margin-left:auto;padding:4px 9px" onclick="finishDemoGuide()">关闭引导</button></div>
+    <div class="demo-guide-copy">${steps[step].copy}</div>
+    <div class="demo-guide-actions">${action}<button class="btn ghost" onclick="startGuidedDemo()">从头重播</button><span class="demo-guide-note">所有状态仅保存在当前页面；刷新或重置后恢复样例</span></div>`;
+}
+function startGuidedDemo() {
+  resetDemoState(true);
+  demoTourActive = true;
+  ST.page = 'item';
+  ST.item = DEMO_STORY.item;
+  render();
+  renderDemoGuide();
+}
+function finishDemoGuide() {
+  demoTourActive = false;
+  renderDemoGuide();
+}
+function goToDemoBD() {
+  toBd();
+  openBd(DEMO_STORY.key);
+  renderDemoGuide();
+}
+function goToDemoMerchant() {
+  toMerchant(DEMO_STORY.key);
+  ST.page = 'item';
+  ST.item = DEMO_STORY.item;
+  render();
+  renderDemoGuide();
+}
+function goToDemoPlatform() {
+  ST.role = 'm';
+  ST.view = 'p';
+  ST.page = 'home';
+  syncRole();
+  render();
+  if (window.__PL_UI__) window.__PL_UI__.showOverview();
+  renderDemoGuide();
+}
+function resetDemoState(keepGuide = false) {
+  Object.keys(BDST).forEach(k => delete BDST[k]);
+  Object.keys(MEM).forEach(k => delete MEM[k]);
+  Object.assign(ST, {page: 'home', tab: 'all', dim: '全部', item: null, sel: {}, enrolled: {}, flipped: {}, done: {}, more: {}, phase: 0, view: 'm', q: '', bdf: 'all', role: 'm', sent: {}});
+  BST.k = 'all'; BST.q = ''; BST.sort = 'rev';
+  S = null;
+  loadShop(DEMO_STORY.key);
+  demoTourActive = keepGuide;
+  hideSheet();
+  syncRole();
+  if (window.__PL_UI__) window.__PL_UI__.reset();
+  render();
+  notifyDemoState();
+}
+async function copyText(text, successMessage) {
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    toast('当前浏览器不支持自动复制，请手动选择文字复制');
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(successMessage || '已复制到剪贴板');
+    return true;
+  } catch (error) {
+    console.error('复制到剪贴板失败', error);
+    toast('复制失败，请手动选择文字复制');
+    return false;
+  }
+}
+function copyTextFromElement(id, successMessage) {
+  const element = document.getElementById(id);
+  if (!element || !element.innerText.trim()) {
+    toast('没有可复制的内容');
+    return;
+  }
+  void copyText(element.innerText, successMessage);
+}
+window.__APP_UI__ = {copyText, toast};
 /* 门店切换器：样式阶段直接查任意已打包门店 */
 (function () {
   const sel = $('#shopSel');
@@ -1352,5 +1537,6 @@ function syncRole() {
   sel.value = S.key;
   sel.onchange = () => { loadShop(sel.value); if (ST.role === 'b') { ST.page = 'bdetail'; } else { ST.page = ST.page === 'item' || ST.page === 'exec' ? 'diag' : ST.page; } render(); };
 })();
-document.getElementById('resetBtn').onclick = () => { ST.sel = {}; ST.enrolled = {}; ST.flipped = {}; ST.done = {}; Object.keys(BDST).forEach(k => delete BDST[k]); Object.keys(MEM).forEach(k => delete MEM[k]); ST.page = ST.role === 'b' ? 'bhome' : 'home'; hideSheet(); toast('已重置演示'); render(); };
+document.getElementById('startDemoBtn').onclick = startGuidedDemo;
+document.getElementById('resetBtn').onclick = () => { resetDemoState(); toast('演示已重置，已回到默认样板店'); };
 render();

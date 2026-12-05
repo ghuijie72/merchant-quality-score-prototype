@@ -3,17 +3,20 @@
 <div class="top">
   <h1>商家App · 质量分改版原型</h1>
   <span class="s" id="topinfo"></span>
+  <span class="demo-label">合成演示数据 · 交互仅临时保存在当前页面</span>
   <span style="flex:1"></span>
   <select id="shopSel" title="切换门店" style="border:1px solid #e3e3e3;border-radius:8px;padding:6px 8px;font-size:12px;max-width:230px;background:#fff"></select>
   <div class="seg" id="viewSeg"><button data-v="m" class="on">商家视角</button><button data-v="p">平台视角</button><button data-v="b">BD 视角</button></div>
+  <button class="btn" id="startDemoBtn" style="font-size:12px">开始引导演示</button>
   <button class="btn ghost" id="resetBtn" style="font-size:12px">重置演示</button>
 </div>
+<section class="demo-guide" id="demoGuide" aria-live="polite" hidden></section>
 <div class="wrap" id="wrap">
   <div class="phone"><div class="sb"><span>17:19</span><span>●●● 􀙇 ▮</span></div><div class="view" id="view"></div><div id="layer"></div></div>
   <div class="main" id="main"><div id="big" style="display:none;margin-bottom:12px"></div><div id="platBig" style="display:none"><div class="platwrap" id="platwrap"><header>
   <h1>🩺 门店质量分诊断 Agent<span style="font-size:12px;font-weight:400;color:#6b7280;margin-left:8px">平台视角 · 全局诊断台</span></h1>
   <span class="badge" id="dtBadge"></span><span class="badge" style="background:#ecfdf5;color:#047857">与商家端同源 · 一份规则两个视角</span>
-  <span class="badge" style="background:#ecfdf5;color:#047857">规则：2026【质量分】全球规则</span>
+  <span class="badge" style="background:#ecfdf5;color:#047857">演示规则：2026【质量分】示例规则</span>
   <div class="tabs">
     <button data-p="pOverview" class="on">① 大盘诊断</button>
     <button data-p="pShop">② 单店诊断</button>
@@ -25,6 +28,7 @@
 <main>
 <!-- ① 大盘 -->
 <section class="page on" id="pOverview">
+  <div class="demo-journey" id="demoJourney" hidden></div>
   <div class="toolbar">国家：<select id="ovCountry"></select><select id="ovRM" class="orgsel"></select><select id="ovCM" class="orgsel"></select><span class="muted" id="ovNote"></span></div>
   <div class="grid g4" id="ovKpi"></div>
   <div class="insight" id="ovInsight" style="margin-top:14px"></div>

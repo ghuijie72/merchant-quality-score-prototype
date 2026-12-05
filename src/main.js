@@ -3,6 +3,7 @@ import { BarChart, LineChart, RadarChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, RadarComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import demo from './data/demo-data.json';
+import demoItemCopy from './data/demo-item-copy.json';
 import appScriptUrl from './scripts/app.js?url';
 import platformScriptUrl from './scripts/platform.js?url';
 import './styles.css';
@@ -14,6 +15,7 @@ window.__BD__ = demo.bd;
 window.__SHOPS__ = demo.shops;
 window.__PLAT__ = demo.plat;
 window.__BDDIAG__ = demo.bddiag;
+window.__DEMO_ITEM_COPY__ = demoItemCopy;
 
 function loadClassicScript(src) {
   return new Promise((resolve, reject) => {

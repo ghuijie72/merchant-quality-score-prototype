@@ -5,6 +5,17 @@ body{font:13px/1.5 -apple-system,"PingFang SC","Helvetica Neue",sans-serif;color
 .wrap{width:1500px;max-width:calc(100vw - 8px);margin:0 auto;display:flex;gap:24px;align-items:flex-start;padding:18px 16px 40px}
 .top{width:1500px;max-width:calc(100vw - 8px);margin:0 auto;padding:18px 16px 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .top h1{font-size:18px}.top .s{color:var(--sub);font-size:12px}
+.demo-label{display:inline-flex;align-items:center;padding:5px 9px;border-radius:999px;background:#fff7d6;color:#805b00;font-size:11px;font-weight:600}
+.demo-guide{width:1500px;max-width:calc(100vw - 8px);margin:12px auto 0;padding:14px 18px;border:1px solid #c7d2fe;border-radius:12px;background:linear-gradient(110deg,#eef2ff,#fff 70%);box-shadow:0 4px 16px rgba(49,46,129,.06)}
+.demo-guide[hidden]{display:none}
+.demo-guide-head{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.demo-guide-step{padding:3px 8px;border-radius:999px;background:#4338ca;color:#fff;font-size:11px}
+.demo-guide-copy{margin-top:5px;color:#4b5563;font-size:12px;line-height:1.6}
+.demo-guide-actions{display:flex;gap:8px;align-items:center;margin-top:10px}
+.demo-guide-note{margin-left:auto;color:#6b7280;font-size:11px}
+.demo-journey{margin:0 0 12px;padding:12px 14px;border:1px solid #c7d2fe;border-radius:12px;background:#eef2ff;color:#312e81}
+.demo-journey[hidden]{display:none}
+.demo-journey small{display:block;margin-top:4px;color:#5b6475}
 .seg{display:inline-flex;background:#fff;border-radius:8px;padding:3px;border:1px solid #e3e3e3}
 .seg button{border:0;background:none;padding:6px 14px;border-radius:6px;font-size:12px;cursor:pointer;color:var(--sub)}
 .seg button.on{background:var(--ink);color:#fff}

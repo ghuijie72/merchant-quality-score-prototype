@@ -6,13 +6,13 @@ const OWN_C = {APP:'#16a34a', BD:'#2563eb', OPS:'#d97706'};
 const DIM_OF = ['营销力','营销力','营销力','营销力','营销力','商品力','商品力','商品力','商品力','服务力','服务力','服务力','服务力','服务力','服务力','服务力'];
 const FULL = [10,10,10,10,10,5,5,5,5,3,3,4,5,5,5,5];
 const OWNER_OF = ['APP','APP','APP','BD','BD','BD','BD','BD','BD','OPS','OPS','OPS','OPS','OPS','OPS','OPS'];
-const CN = {ALL:'全部国家',AU:'AU 澳洲',NZ:'NZ 新西兰',US:'US 美国',CA:'CA 加拿大',UK:'UK 英国',EU:'EU 欧洲',JP:'JP 日本',KP:'KP 韩国',SG:'SG 新加坡'};
+const CN = {ALL:'全部演示国家',AU:'AU 澳洲',NZ:'NZ 新西兰',US:'US 美国',CA:'CA 加拿大',UK:'UK 英国',EU:'EU 欧洲',JP:'JP 日本',KP:'KP 韩国',SG:'SG 新加坡'};
 // shop 数组下标
 const K={key:0,ct:1,id:2,name:3,city:4,bd:5,cat:6,type:7,ord:8,score:9,mkt:10,prod:11,svc:12,crown:13,sp:14,gp:15,acts:16,dish:17,ops:18,acc:19,dops:20};
 const fmt = n => (n==null?'—':Number(n).toLocaleString());
 const pct = (a,b) => b? (a/b*100).toFixed(1)+'%':'—';
 document.getElementById('dtBadge').textContent = `演示数据 · ${D.shops.length} 家合成门店 · ${D.dt}`;
-const countries = ['ALL', ...Object.keys(D.overview).filter(k=>k!=='ALL').sort((a,b)=>D.overview[b].n-D.overview[a].n)];
+const countries = ['ALL', ...Object.keys(D.overview).filter(k=>k!=='ALL'&&D.overview[k].n>0).sort((a,b)=>D.overview[b].n-D.overview[a].n)];
 for (const id of ['ovCountry','sCountry','bCountry','aCountry']) {
   document.getElementById(id).innerHTML = countries.map(c=>`<option value="${c}">${CN[c]||c}</option>`).join('');
 }
@@ -21,16 +21,33 @@ document.querySelectorAll('#platwrap .tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#platwrap .tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('#platwrap .page').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
   Object.values(charts).forEach(c=>c.resize());
+  if (b.dataset.p==='pOverview') renderOverview();
   if (b.dataset.p==='pShop' && !shopInit) renderShopList();
   if (b.dataset.p==='pBD' && !bdInit) renderBD();
   if (b.dataset.p==='pAcc' && !accInit) renderAcc();
 });
+window.addEventListener('demo-state-change', renderDemoJourney);
 const charts = {};
 function chart(id){ if(!charts[id]) charts[id]=echarts.init(document.getElementById(id)); return charts[id]; }
 window.addEventListener('resize',()=>Object.values(charts).forEach(c=>c.resize()));
 
+function renderDemoJourney(){
+  const card=document.getElementById('demoJourney');
+  if(!card) return;
+  const state=window.__DEMO_STATE__?.();
+  if(!state||!state.status){
+    card.hidden=true;
+    return;
+  }
+  card.hidden=false;
+  card.innerHTML=`<b>跨角色演示工单 · ${esc(state.shopName)} · ${esc(state.item)}</b>
+    <div>状态：<strong>${esc(state.statusLabel)}</strong> · ${state.status===4?`模拟分数 ${state.scoreBefore} → ${state.scoreAfter}（+${state.gain}）`:'等待完成 BD 处理与验收'}</div>
+    <small>此工单仅保存在当前页面；平台大盘仍是预置合成快照，不会将单店模拟分数计入汇总。</small>`;
+}
+
 // ================= ① 大盘 =================
 function renderOverview(){
+  renderDemoJourney();
   const c = document.getElementById('ovCountry').value;
   const ok = orgKey(c,'ov'), o = (ok && ORG.ov[ok]) || D.overview[c], st = (ok ? ORG.st[ok] : D.item_stat[c]) || {};
   const crowned = o.gold+o.silver;
@@ -194,7 +211,7 @@ function filterShops(){
     if(!orgHit(s,'s')) return false;
     if(cr&&s[K.crown]!==cr) return false;
     if(ac==='a'&&s[K.ord]<10) return false; if(ac==='z'&&s[K.ord]!==0) return false;
-    if(pot){ const n=s[K.sp]?s[K.sp].split('→').length:99, g=s[K.gp]?s[K.gp].split('→').length:99;
+    if(pot){ const n=pathLength(s,'silver')||99, g=pathLength(s,'gold')||99;
       if(pot==='1'&&!(s[K.crown]==='无冠'&&n===1)) return false;
       if(pot==='2'&&!(s[K.crown]==='无冠'&&n===2)) return false;
       if(pot==='g1'&&!(s[K.crown]!=='金冠'&&g===1)) return false; }
@@ -204,15 +221,15 @@ function filterShops(){
 }
 function renderShopList(){
   shopInit=true; shopRows=filterShops(); shopPage=0;
-  shopRows.sort((a,b)=>{ const pa=a[K.crown]==='无冠'&&a[K.sp]?a[K.sp].split('→').length:9, pb=b[K.crown]==='无冠'&&b[K.sp]?b[K.sp].split('→').length:9; return pa-pb || b[K.ord]-a[K.ord]; });
+  shopRows.sort((a,b)=>{ const pa=a[K.crown]==='无冠'?pathLength(a,'silver')||9:9, pb=b[K.crown]==='无冠'?pathLength(b,'silver')||9:9; return pa-pb || b[K.ord]-a[K.ord]; });
   document.getElementById('sCount').textContent=`共 ${fmt(shopRows.length)} 家（按冲冠步数、单量排序）`;
   drawShopPage();
 }
 function drawShopPage(){
   const rs=shopRows.slice(shopPage*PS,(shopPage+1)*PS);
   document.getElementById('sTable').innerHTML='<tr><th>国家</th><th>店铺</th><th>BD</th><th>30天单</th><th>质量分</th><th>营销/商品/服务</th><th>冠级</th><th>冲冠</th></tr>'+
-   rs.map((s,i)=>{const n=s[K.sp]?s[K.sp].split('→').length:null;
-     return `<tr class="click" onclick="__PL_UI__.showShop('${s[K.key]}')"><td>${s[K.ct]}</td><td><b>${esc(s[K.name])}</b><br><span class="muted">${s[K.id]}·${esc(s[K.city])}</span></td><td>${esc(s[K.bd])}</td><td>${fmt(s[K.ord])}</td><td><b>${s[K.score]}</b></td><td>${s[K.mkt]} / ${s[K.prod]} / ${s[K.svc]}</td><td><span class="tag ${s[K.crown]}">${s[K.crown]}</span></td><td>${s[K.crown]==='无冠'?(n?`<span class="green">${n}步→银</span>`:'<span class="muted">—</span>'):(s[K.crown]==='银冠'&&s[K.gp]?`<span class="green">${s[K.gp].split('→').length}步→金</span>`:'')}</td></tr>`}).join('');
+   rs.map((s,i)=>{const silver=pathLength(s,'silver'), gold=pathLength(s,'gold');
+     return `<tr class="click" onclick="__PL_UI__.showShop('${s[K.key]}')"><td>${s[K.ct]}</td><td><b>${esc(s[K.name])}</b><br><span class="muted">${s[K.id]}·${esc(s[K.city])}</span></td><td>${esc(s[K.bd])}</td><td>${fmt(s[K.ord])}</td><td><b>${s[K.score]}</b></td><td>${s[K.mkt]} / ${s[K.prod]} / ${s[K.svc]}</td><td><span class="tag ${s[K.crown]}">${s[K.crown]}</span></td><td>${s[K.crown]==='无冠'?(silver?`<span class="green">${silver}步→银</span>`:'<span class="muted">—</span>'):(s[K.crown]==='银冠'&&gold?`<span class="green">${gold}步→金</span>`:'')}</td></tr>`}).join('');
   const pages=Math.ceil(shopRows.length/PS);
   document.getElementById('sPager').innerHTML=`<button onclick="__PL_UI__.pg(-1)">上一页</button><span>${shopPage+1}/${pages||1}</span><button onclick="__PL_UI__.pg(1)">下一页</button>`;
 }
@@ -220,6 +237,39 @@ function drawShopPage(){
 let qt; document.getElementById('sQuery').oninput=()=>{clearTimeout(qt);qt=setTimeout(renderShopList,250)};
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 const SHOP_IDX = {}; D.shops.forEach((s,i)=>SHOP_IDX[s[K.key]]=i);
+function isPlaceholder(value){return !value||/^(演示|示例)/.test(String(value).trim())}
+function copyField(item,field,value){
+  const fallback=(window.__DEMO_ITEM_COPY__||{})[item]?.[field];
+  return isPlaceholder(value)?(fallback||'待按演示快照核实'):value;
+}
+function crownPath(s,target){
+  const stored=s[target==='silver'?K.sp:K.gp];
+  if(!isPlaceholder(stored)) return stored;
+  const targetScore=target==='silver'?60:70;
+  const actions=buildActs(s).filter(a=>a.gap>0);
+  const chosen=[];
+  let scoreGain=0, marketingGain=0;
+  const pick=(action)=>{
+    chosen.push(action);
+    scoreGain+=action.gap;
+    if(action.i<5) marketingGain+=action.gap;
+  };
+  if(s[K.mkt]<25){
+    const marketing=actions.filter(a=>a.i<5).sort((a,b)=>b.gap-a.gap);
+    while(s[K.mkt]+marketingGain<25&&marketing.length){
+      const next=marketing.shift();
+      if(!chosen.includes(next)) pick(next);
+    }
+  }
+  const remaining=actions.filter(a=>!chosen.includes(a)).sort((a,b)=>b.gap-a.gap);
+  while(s[K.score]+scoreGain<targetScore&&remaining.length) pick(remaining.shift());
+  if(s[K.mkt]+marketingGain<25||s[K.score]+scoreGain<targetScore) return '';
+  return chosen.map(a=>a.item).join(' → ');
+}
+function pathLength(s,target){
+  const path=crownPath(s,target);
+  return path?path.split('→').length:0;
+}
 
 function dishTip(itemIdx, s){
   // 取该子项的前 2 条菜品操作作为行动卡片提示（完整清单见「菜品操作清单」子页）
@@ -228,15 +278,19 @@ function dishTip(itemIdx, s){
   return ops.map(o=>{const c=D.dcodes[DOPS_CODE[o[1]]]||[''];return `🍽 ${o[2]?'<b>'+esc(o[2])+'</b>：':''}${esc(dTxt(c[0],o,s))}`}).join('<br>');
 }
 function buildActs(s){
-  return s[K.acts].map(a=>({i:a[0],item:D.items[a[0]],gap:a[1],own:a[2],eff:a[3],cause:D.causes[a[4]],act:D.actions[a[5]],metric:a[6],target:D.targets[a[7]]}));
+  return s[K.acts].map(a=>{
+    const item=D.items[a[0]];
+    return {i:a[0],item,gap:a[1],own:a[2],eff:a[3],cause:copyField(item,'cause',D.causes[a[4]]),act:copyField(item,'action',D.actions[a[5]]),metric:a[6],target:copyField(item,'target',D.targets[a[7]])};
+  });
 }
 function showShop(key){
   const s=D.shops[SHOP_IDX[key]]; const acts=buildActs(s); const d=s[K.dish]||{};
+  const silverPath=crownPath(s,'silver'), goldPath=crownPath(s,'gold');
   const dimBar=(n,v,full,col)=>`<div class="dim"><span>${n}</span><div class="bar"><i style="width:${Math.min(100,v/full*100)}%;background:${col}"></i></div><span><b>${v}</b>/${full}</span></div>`;
   const gapBy={APP:0,BD:0,OPS:0}; acts.forEach(a=>gapBy[a.own]+=a.gap);
   const path = s[K.crown]==='金冠' ? '<div class="path">🏆 已是<b>金冠</b>，重点是<b>守分</b>：服务力扣分项 30 天滚动，避免新增缺货/不接单/食安问题。</div>'
-    : `<div class="path">${s[K.crown]==='无冠'?(s[K.sp]?`🥈 冲<b>银冠</b>（≥60分且营销力≥25）：<b>${s[K.sp]}</b>`:'🥈 冲银冠：规则内暂无法达成（多为营销力不足或服务力一票否决项）'):''}
-      ${s[K.gp]?`<br>🥇 冲<b>金冠</b>（≥70分且营销力≥25）：<b>${s[K.gp]}</b>`:''}<br><span class="muted">冠级还需店铺评分≥4（本数据未含评分，需BD核实）</span></div>`;
+    : `<div class="path">${s[K.crown]==='无冠'?(silverPath?`🥈 银冠参考路径（≥60分且营销力≥25）：<b>${esc(silverPath)}</b>`:'🥈 当前示例提分空间不足以覆盖银冠门槛，需先核对规则与扣分项') : ''}
+      ${goldPath?`<br>🥇 金冠参考路径（≥70分且营销力≥25）：<b>${esc(goldPath)}</b>`:''}<br><span class="muted">路径按当前可提分项估算，不是结果承诺；冠级还需店铺评分≥4（本数据未含评分，需BD核实）。</span></div>`;
   const zero = s[K.ord]===0 ? '<div class="insight">⚠️ 该店近30天 0 单：结果类子项（销量门槛、爆品率、新客）无法达成，优先做<b>激活</b>（营业时长、上架特价菜引流），再推进质量分。</div>':'';
   const head=`<h3 style="font-size:16px">${esc(s[K.name])} <span class="tag ${s[K.crown]}">${s[K.crown]}</span></h3>
    <div class="muted" style="margin-bottom:10px">${s[K.ct]} · ID ${s[K.id]} · ${esc(s[K.city])} · ${esc(s[K.cat])}/${esc(s[K.type])} · BD ${esc(s[K.bd])} · 近30天 ${fmt(s[K.ord])} 单 · 菜品 ${d.n_dish??'—'} 道</div>
@@ -268,7 +322,8 @@ function showShop(key){
 function merchantMsg(s,acts,d){
   const app=acts.filter(a=>a.own==='APP').slice(0,3), other=acts.filter(a=>a.own!=='APP').slice(0,3);
   let m=`【${s[K.name]}】质量分诊断（${D.dt}）\n当前 ${s[K.score]} 分（营销力${s[K.mkt]}/商品力${s[K.prod]}/服务力${s[K.svc]}），${s[K.crown]}。\n`;
-  if(s[K.crown]==='无冠'&&s[K.sp]) m+=`👉 完成「${s[K.sp]}」即可升银冠，获得更多曝光与流量扶持。\n`;
+  const silverPath=crownPath(s,'silver');
+  if(s[K.crown]==='无冠'&&silverPath) m+=`👉 示例提分路径：${silverPath}。完成后仍需按更新快照核验银冠条件。\n`;
   if(app.length){ m+=`\n一、您在商家App即可自助完成（菜品维度活动报名）：\n`; app.forEach((a,i)=>{m+=`${i+1}. ${a.item}（+${a.gap}分）：${a.act}\n`; const t=dishTip(a.i,s); if(t) m+=`   ${t.replace(/<[^>]+>/g,'')}\n`;}); }
   if(other.length){ m+=`\n二、需要配合调整的经营动作：\n`; other.forEach((a,i)=>{m+=`${i+1}. ${a.item}（+${a.gap}分）：${a.act}\n`;}); }
   return m;
@@ -276,9 +331,10 @@ function merchantMsg(s,acts,d){
 function copyMsg(key,type){
   const s=D.shops[SHOP_IDX[key]], acts=buildActs(s), d=s[K.dish]||{};
   const txt = type==='m' ? merchantMsg(s,acts,d) :
-    `[BD跟进] ${s[K.ct]} ${s[K.id]} ${s[K.name]}｜${s[K.score]}分 ${s[K.crown]}｜冲银：${s[K.sp]||'—'}\n`+acts.filter(a=>a.own!=='APP').map((a,i)=>`${i+1}. ${a.item} +${a.gap}：${a.cause} → ${a.act}`).join('\n');
+    `[BD跟进] ${s[K.ct]} ${s[K.id]} ${s[K.name]}｜${s[K.score]}分 ${s[K.crown]}｜银冠参考路径：${crownPath(s,'silver')||'暂不可达'}\n`+acts.filter(a=>a.own!=='APP').map((a,i)=>`${i+1}. ${a.item} +${a.gap}：${a.cause} → ${a.act}`).join('\n');
   document.getElementById('msg_'+key).textContent=txt;
-  navigator.clipboard && navigator.clipboard.writeText(txt);
+  if(window.__APP_UI__?.copyText) void window.__APP_UI__.copyText(txt,'话术已复制');
+  else console.error('平台话术复制失败：复制服务未就绪');
 }
 
 // ================= ③ BD =================
@@ -290,8 +346,8 @@ function renderBD(){
   D.shops.forEach(s=>{ if(c!=='ALL'&&s[K.ct]!==c) return; if(!orgHit(s,'b')) return; const b=s[K.bd]||'(未分配)'; if(q&&!b.toLowerCase().includes(q)) return;
     const k=s[K.ct]+'|'+b; const o=m[k]||(m[k]={ct:s[K.ct],bd:b,n:0,gold:0,silver:0,s1:0,s2:0,g1:0,bdgap:0,act:0});
     o.n++; if(s[K.crown]==='金冠')o.gold++; if(s[K.crown]==='银冠')o.silver++; if(s[K.ord]>=10)o.act++;
-    const n=s[K.sp]?s[K.sp].split('→').length:0; if(s[K.crown]==='无冠'&&n===1)o.s1++; if(s[K.crown]==='无冠'&&n===2)o.s2++;
-    if(s[K.crown]!=='金冠'&&s[K.gp]&&s[K.gp].split('→').length===1)o.g1++;
+    const n=pathLength(s,'silver'), g=pathLength(s,'gold'); if(s[K.crown]==='无冠'&&n===1)o.s1++; if(s[K.crown]==='无冠'&&n===2)o.s2++;
+    if(s[K.crown]!=='金冠'&&g===1)o.g1++;
     s[K.acts].forEach(a=>{if(a[2]==='BD')o.bdgap+=a[1]}); });
   const rs=Object.values(m).sort((a,b)=>(b.s1+b.s2)-(a.s1+a.s2)||b.n-a.n).slice(0,300);
   document.getElementById('bTable').innerHTML='<tr><th>国家</th><th>BD</th><th>门店</th><th>活跃</th><th>金/银</th><th>1步冲银</th><th>2步冲银</th><th>1步冲金</th></tr>'+
@@ -299,8 +355,8 @@ function renderBD(){
 }
 function showBD(ct,bd){
   const list=D.shops.filter(s=>s[K.ct]===ct&&(s[K.bd]||'(未分配)')===bd);
-  const hot=list.filter(s=>(s[K.crown]==='无冠'&&s[K.sp]&&s[K.sp].split('→').length<=2)||(s[K.crown]==='银冠'&&s[K.gp]&&s[K.gp].split('→').length<=2))
-    .sort((a,b)=>(a[K.sp]||a[K.gp]).split('→').length-(b[K.sp]||b[K.gp]).split('→').length||b[K.score]-a[K.score]);
+  const hot=list.filter(s=>(s[K.crown]==='无冠'&&pathLength(s,'silver')>0&&pathLength(s,'silver')<=2)||(s[K.crown]==='银冠'&&pathLength(s,'gold')>0&&pathLength(s,'gold')<=2))
+    .sort((a,b)=>(a[K.crown]==='无冠'?pathLength(a,'silver'):pathLength(a,'gold'))-(b[K.crown]==='无冠'?pathLength(b,'silver'):pathLength(b,'gold'))||b[K.score]-a[K.score]);
   const cnt={}; list.forEach(s=>s[K.acts].forEach(a=>{if(a[2]!=='APP'){const n=D.items[a[0]];cnt[n]=(cnt[n]||0)+1}}));
   const topItems=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,5);
   document.getElementById('bDetail').innerHTML=`<h3 style="font-size:16px">${esc(bd)}（${ct}）· ${list.length} 家门店</h3>
@@ -308,8 +364,9 @@ function showBD(ct,bd){
    建议：先推 <b>菜单排序</b>（10 分钟可改完、+5分）与 <b>定额招商</b>（+10分）；同步提醒商家在 App 自助报名特价菜。</div>
    <table><tr><th>店铺</th><th>分/冠</th><th>升冠路径</th><th>BD 要做的事</th></tr>${hot.slice(0,80).map(s=>{
      const acts=buildActs(s).filter(a=>a.own!=='APP').slice(0,2);
-     return `<tr class="click" onclick="__PL_UI__.gotoShop('${s[K.key]}')"><td><b>${esc(s[K.name])}</b><br><span class="muted">${s[K.id]}</span></td><td>${s[K.score]} <span class="tag ${s[K.crown]}">${s[K.crown]}</span></td><td>${s[K.crown]==='无冠'?'→银：'+s[K.sp]:'→金：'+s[K.gp]}</td><td>${acts.map(a=>`<span class="tag ${a.own}">${a.item}+${a.gap}</span>`).join(' ')||'<span class="muted">全部可商家自助</span>'}</td></tr>`}).join('')}</table>
-   ${hot.length>80?`<div class="muted" style="margin-top:6px">仅展示前 80 家，完整清单见 Excel「BD任务包」</div>`:''}`;
+     const path=s[K.crown]==='无冠'?crownPath(s,'silver'):crownPath(s,'gold');
+     return `<tr class="click" onclick="__PL_UI__.gotoShop('${s[K.key]}')"><td><b>${esc(s[K.name])}</b><br><span class="muted">${s[K.id]}</span></td><td>${s[K.score]} <span class="tag ${s[K.crown]}">${s[K.crown]}</span></td><td>${s[K.crown]==='无冠'?'→银：':'→金：'}${esc(path||'暂不可达')}</td><td>${acts.map(a=>`<span class="tag ${a.own}">${a.item}+${a.gap}</span>`).join(' ')||'<span class="muted">全部可商家自助</span>'}</td></tr>`}).join('')}</table>
+   ${hot.length>80?`<div class="muted" style="margin-top:6px">仅展示前 80 家，其余示例门店未展开。</div>`:''}`;
 }
 document.getElementById('bCountry').onchange=renderBD;
 let bt; document.getElementById('bQuery').oninput=()=>{clearTimeout(bt);bt=setTimeout(renderBD,250)};
@@ -386,7 +443,7 @@ function drawRadar(s){
 // ================= 单店 · 质量分诊断框架：提分优先级 + 验收标准 =================
 const WIN=[30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,7];
 function prioOf(s,acts){
-  const path=new Set((s[K.crown]==='无冠'?s[K.sp]:(s[K.crown]==='银冠'?s[K.gp]:'')||'').split('→').filter(Boolean));
+  const path=new Set((s[K.crown]==='无冠'?crownPath(s,'silver'):(s[K.crown]==='银冠'?crownPath(s,'gold'):'')||'').split('→').filter(Boolean));
   return acts.map(a=>{ const onPath=path.has(a.item);
     const p = onPath?'P0':(a.gap>=5&&a.eff===1?'P1':(a.gap/a.eff>=2.5?'P2':'P3'));
     return {...a,p,onPath}; }).sort((x,y)=>x.p.localeCompare(y.p)||y.gap/y.eff-x.gap/x.eff);
@@ -485,7 +542,11 @@ document.getElementById('aCountry').onchange=renderAcc;
 // ================= 单店 · 逐子项菜品操作清单（店内可执行） =================
 // D.dcodes: {code:[todo模板, 验收码, 验收标准模板]}；s[K.dops] = [[itemIdx, codeIdx, dish, price, sale, pos, a, b, note], ...]
 const DOPS_CODE = D.dcode_keys || [];
-function dTxt(tpl, o, s){
+function dTxt(tpl, o, s, field='action'){
+  if(isPlaceholder(tpl)){
+    const item=D.items[o[0]];
+    return (window.__DEMO_ITEM_COPY__||{})[item]?.[field]||'按对应子项建议完成演示操作';
+  }
   const cur = (D.cur||{})[s[K.ct]] || '';
   return String(tpl).replace(/\{(\w+)\}/g,(m,k)=>({it:D.items[o[0]],c:cur,p:o[3]??'',s:o[4]??'',pos:o[5]??'',a:o[6]??'',b:o[7]??'',d:o[2]??''}[k]??''));
 }
@@ -512,7 +573,7 @@ function dishOpsHtml(s, acts){
       const own = OWN_OF_CODE[code] || (i<=2?'APP':(i>=9?'OPS':'BD'));
       return `<tr><td class="muted">${n}</td><td>${o[2]?`<b>${esc(o[2])}</b>`:'<span class="muted">（门店级）</span>'}${o[3]!=null?`<div class="muted">原价 ${o[3]}${o[5]!=null?' · 第'+o[5]+'位':''}${o[4]!=null?' · 30天'+o[4]+'单':''}</div>`:''}</td>
         <td>${esc(dTxt(c[0],o,s))}${o[8]?`<div class="muted">📊 ${esc(o[8])}</div>`:''}</td>
-        <td><span class="tag ${own}">${OWN[own]}</span></td><td class="muted">${esc(dTxt(c[2],o,s))}</td></tr>`}).join('');
+        <td><span class="tag ${own}">${OWN[own]}</span></td><td class="muted">${esc(dTxt(c[2],o,s,'check'))}</td></tr>`}).join('');
     const ac = accBy[i]||[];
     const ok = ac.filter(x=>x[3]===1).length;
     return `<tr class="grp"><td colspan="5"><b style="color:${({P0:'#dc2626',P1:'#ea580c',P2:'#2563eb',P3:'#6b7280'})[a.p]}">${a.p}</b> <b>${D.items[i]}</b> <span class="red">+${a.gap}</span>
@@ -527,7 +588,9 @@ function copyDish(key){
   const lines=[`【${s[K.name]}】菜品操作清单（${D.dt}）`]; let last=-1, n=0;
   ops.forEach(o=>{ if(o[0]!==last){lines.push(`\n■ ${D.items[o[0]]}`); last=o[0];}
     const c=D.dcodes[DOPS_CODE[o[1]]]||['']; lines.push(`${++n}. ${o[2]?o[2]+'：':''}${dTxt(c[0],o,s)}`); });
-  const t=lines.join('\n'); navigator.clipboard&&navigator.clipboard.writeText(t); alert('已复制 '+n+' 条菜品操作');
+  const t=lines.join('\n');
+  if(window.__APP_UI__?.copyText) void window.__APP_UI__.copyText(t,`已复制 ${n} 条菜品操作`);
+  else console.error('菜品操作复制失败：复制服务未就绪');
 }
 // ================= 单店 · 菜品级验收 =================
 const RES = {1:['st-done','✅ 已完成'],2:['st-part','◐ 部分'],0:['st-open','○ 未动'],'-1':['st-new','⚠ 反向']};
@@ -617,6 +680,16 @@ window.__PL_UI__ = {
   copyMsg: copyMsg,
   copyDish: copyDish,
   showBD: showBD,
+  showOverview: function () { __PLTAB('pOverview'); },
+  reset: function () {
+    ['ovCountry','sCountry','bCountry','aCountry'].forEach(function (id) { document.getElementById(id).value = 'ALL'; });
+    ['ov','s','b','a'].forEach(function (pfx) { fillOrg('ALL', pfx); });
+    ['sQuery','bQuery'].forEach(function (id) { document.getElementById(id).value = ''; });
+    document.getElementById('sCrown').value = '';
+    document.getElementById('sPot').value = '';
+    document.getElementById('sAct').value = '';
+    shopInit = false; bdInit = false; accInit = false;
+  },
   gotoShop: function (k) { __PLTAB('pShop'); showShop(k); },
   orgPick: orgPick,
   gotoBD: function (ct, bd) { document.getElementById('bCountry').value = ct; fillOrg(ct, 'b'); document.getElementById('bRM').value = ''; fillCM(ct, 'b'); document.getElementById('bQuery').value = bd; __PLTAB('pBD'); renderBD(); },
