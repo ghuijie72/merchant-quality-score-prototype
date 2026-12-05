@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#eef0f3"><title>商家质量分原型</title></head><body>
+<div class="top">
+  <h1>商家App · 质量分改版原型</h1>
+  <span class="s" id="topinfo"></span>
+  <span style="flex:1"></span>
+  <select id="shopSel" title="切换门店" style="border:1px solid #e3e3e3;border-radius:8px;padding:6px 8px;font-size:12px;max-width:230px;background:#fff"></select>
+  <div class="seg" id="viewSeg"><button data-v="m" class="on">商家视角</button><button data-v="p">平台视角</button><button data-v="b">BD 视角</button></div>
+  <button class="btn ghost" id="resetBtn" style="font-size:12px">重置演示</button>
+</div>
+<div class="wrap" id="wrap">
+  <div class="phone"><div class="sb"><span>17:19</span><span>●●● 􀙇 ▮</span></div><div class="view" id="view"></div><div id="layer"></div></div>
+  <div class="main" id="main"><div id="big" style="display:none;margin-bottom:12px"></div><div id="platBig" style="display:none"><div class="platwrap" id="platwrap"><header>
+  <h1>🩺 门店质量分诊断 Agent<span style="font-size:12px;font-weight:400;color:#6b7280;margin-left:8px">平台视角 · 全局诊断台</span></h1>
+  <span class="badge" id="dtBadge"></span><span class="badge" style="background:#ecfdf5;color:#047857">与商家端同源 · 一份规则两个视角</span>
+  <span class="badge" style="background:#ecfdf5;color:#047857">规则：2026【质量分】全球规则</span>
+  <div class="tabs">
+    <button data-p="pOverview" class="on">① 大盘诊断</button>
+    <button data-p="pShop">② 单店诊断</button>
+    <button data-p="pBD">③ BD 作战清单</button>
+    <button data-p="pAcc">④ 验收闭环</button>
+    <button data-p="pRule">⑤ 规则与方法</button>
+  </div>
+</header>
+<main>
+<!-- ① 大盘 -->
+<section class="page on" id="pOverview">
+  <div class="toolbar">国家：<select id="ovCountry"></select><select id="ovRM" class="orgsel"></select><select id="ovCM" class="orgsel"></select><span class="muted" id="ovNote"></span></div>
+  <div class="grid g4" id="ovKpi"></div>
+  <div class="insight" id="ovInsight" style="margin-top:14px"></div>
+  <div class="grid g2">
+    <div class="card"><h3>16 子项失分全景（总可提分 · 按执行方着色）</h3><div class="chart" id="cItem" style="height:420px"></div></div>
+    <div class="card"><h3>冲冠漏斗：几步能升冠？</h3><div class="chart" id="cFunnel" style="height:200px"></div>
+      <h3 style="margin-top:8px">质量分分布 × 冠级</h3><div class="chart" id="cDist" style="height:200px"></div></div>
+  </div>
+  <div class="card"><h3>店铺经营六板块健康度（经营结果 · 商品供给 · 营销活动 · 流量效率 · 服务履约 · 商圈竞争）</h3>
+    <div class="muted" id="ovMods" style="margin-bottom:6px"></div><div class="chart" id="cMods" style="height:260px"></div></div>
+  <div class="card"><h3 id="ovTblT">各国健康度对比</h3><div id="ovTable"></div></div>
+</section>
+
+<!-- ② 单店 -->
+<section class="page" id="pShop">
+  <div class="toolbar">
+    <select id="sCountry"></select><select id="sRM" class="orgsel"></select><select id="sCM" class="orgsel"></select>
+    <input id="sQuery" placeholder="输入店铺ID / 店名 / BD 名搜索">
+    <select id="sCrown"><option value="">全部冠级</option><option>金冠</option><option>银冠</option><option>无冠</option></select>
+    <select id="sPot"><option value="">全部潜力</option><option value="1">1步可冲银冠</option><option value="2">2步可冲银冠</option><option value="g1">1步可冲金冠</option></select>
+    <select id="sAct"><option value="">全部活跃度</option><option value="a">近30天≥10单</option><option value="z">近30天0单</option></select>
+    <span class="muted" id="sCount"></span>
+  </div>
+  <div class="grid" style="grid-template-columns:1.05fr 1fr">
+    <div class="card" style="padding:0;max-height:78vh;overflow:auto"><table id="sTable"></table><div class="pager" id="sPager" style="padding:8px 12px"></div></div>
+    <div class="card" id="sDetail" style="max-height:78vh;overflow:auto"><div class="muted">← 点击左侧门店查看诊断报告</div></div>
+  </div>
+</section>
+
+<!-- ③ BD -->
+<section class="page" id="pBD">
+  <div class="toolbar">
+    <select id="bCountry"></select><select id="bRM" class="orgsel"></select><select id="bCM" class="orgsel"></select>
+    <input id="bQuery" placeholder="输入 BD 姓名">
+    <span class="muted">按「该 BD 名下 2 步内可冲银冠门店数」排序，优先跟进</span>
+  </div>
+  <div class="grid" style="grid-template-columns:1fr 1.2fr">
+    <div class="card" style="padding:0;max-height:78vh;overflow:auto"><table id="bTable"></table></div>
+    <div class="card" id="bDetail" style="max-height:78vh;overflow:auto"><div class="muted">← 点击 BD 查看其作战清单</div></div>
+  </div>
+</section>
+
+<!-- ④ 验收 -->
+<section class="page" id="pAcc">
+  <div class="toolbar">国家：<select id="aCountry"></select><select id="aRM" class="orgsel"></select><select id="aCM" class="orgsel"></select><span class="muted" id="aNote"></span></div>
+  <div class="grid g4" id="aKpi"></div>
+  <div class="insight" id="aInsight" style="margin-top:14px"></div>
+  <div class="grid g2">
+    <div class="card"><h3>子项验收：上期建议 → 本期完成率</h3><div class="chart" id="cAccItem" style="height:420px"></div></div>
+    <div class="card"><h3>执行方验收（完成率 · 回收分）</h3><div id="aOwner"></div>
+      <h3 style="margin-top:12px">验收标准（每期自动判定）</h3>
+      <table><tr><th>状态</th><th>判定口径</th></tr>
+      <tr><td><span class="tag APP">已完成</span></td><td>上期失分项，本期该子项满分（缺口=0）</td></tr>
+      <tr><td><span class="tag OPS">部分完成</span></td><td>缺口缩小但未满分（如特价菜已配置未达销量门槛 0→5 分）</td></tr>
+      <tr><td><span class="tag 无冠">未完成</span></td><td>缺口不变，下期继续派单并升级跟进</td></tr>
+      <tr><td><span class="tag BD">新增失分</span></td><td>上期满分本期丢分（守分预警，服务力多见）</td></tr></table></div>
+  </div>
+  <div class="card"><h3>BD 验收榜（按升冠数排序）</h3><div style="max-height:460px;overflow:auto"><table id="aBD"></table></div></div>
+</section>
+
+<!-- ⑤ 规则 -->
+<section class="page" id="pRule"><div class="card" id="ruleBox"></div></section>
+</main></div></div><div class="side notes" id="side"></div></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body></html>
